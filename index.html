@@ -490,7 +490,7 @@
 
             <div class="mt-4">
               <div class="flex justify-between items-center text-xs font-bold text-slate-700 mb-1.5">
-                <span>Kapasitas Baterai (4S4P)</span>
+                <span>Kapasitas Baterai</span>
                 <span class="font-mono-num">${dev.batteryValid && dev.capacity !== null ? Math.round(dev.capacity) + '%' : '-- %'}</span>
               </div>
               <div class="w-full bg-slate-100 h-1.5 rounded-full overflow-hidden">
@@ -631,9 +631,9 @@
       const cleanCurrent = rawCurrent !== null && Math.abs(rawCurrent) < 0.005 ? 0 : rawCurrent;
       dev.current = pushSmoothSample(dev._samples.current, cleanCurrent);
 
-      // 3. Fallback Tegangan Beban jika INA219 terpasang low-side (0.00 V)
+      // 3. Fallback Tegangan Beban jika INA219 low-side (< 2V) atau I2C sempat putus (null)
       const rawLoadV = toNumOrNull(data.loadVoltage ?? data.voltage);
-      const effectiveLoadV = (rawLoadV !== null && rawLoadV <= 0.05 && dev.batteryVoltage !== null && dev.batteryVoltage > 1.0)
+      const effectiveLoadV = ((rawLoadV === null || rawLoadV < 2.0) && dev.batteryVoltage !== null && dev.batteryVoltage > 1.0)
         ? dev.batteryVoltage
         : rawLoadV;
       dev.loadVoltage = pushSmoothSample(dev._samples.vBeban, effectiveLoadV);
