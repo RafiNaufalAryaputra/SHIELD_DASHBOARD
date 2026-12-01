@@ -151,7 +151,7 @@
         </div>
       </div>
 
-      <!-- Ringkasan Nilai Terkini (7 Parameter Lengkap: Kapasitas, V. Aki, V. Beban, Arus, Daya, Suhu, Kelembapan) -->
+      <!-- Ringkasan Nilai Terkini -->
       <div class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3 bg-slate-50 p-3.5 rounded-2xl border border-slate-100 text-sm mb-6">
         <div>
           <span class="text-[11px] text-slate-400 font-medium block">Kapasitas Aki</span>
@@ -285,6 +285,7 @@
 
   <script>
     const DEVICES_API_URL = '/api/devices';
+    const SMOOTH_WINDOW = 5; // Jumlah sampel rata-rata berjalan untuk meredam angka loncat-loncat
 
     function createEmptyDeviceState(config, index = 0) {
       return {
@@ -309,11 +310,15 @@
         humidity: null,
         dhtValid: false,
         runtime: 'Menunggu koneksi ESP32',
+        _samples: {
+          vAki: [],
+          vBeban: [],
+          current: []
+        },
         logs: []
       };
     }
 
-    // State Data Device Default (fallback jika API belum siap)
     let devices = [
       createEmptyDeviceState({
         id: 'node-01',
@@ -348,6 +353,17 @@
     function fmtNum(val, decimals, suffix = '') {
       if (val === null || val === undefined || Number.isNaN(Number(val))) return `--${suffix ? ' ' + suffix : ''}`;
       return `${Number(val).toFixed(decimals)}${suffix ? ' ' + suffix : ''}`;
+    }
+
+    function pushSmoothSample(arr, val) {
+      if (val === null || val === undefined || !Number.isFinite(val)) {
+        arr.length = 0;
+        return null;
+      }
+      arr.push(val);
+      if (arr.length > SMOOTH_WINDOW) arr.shift();
+      const sum = arr.reduce((acc, item) => acc + item, 0);
+      return sum / arr.length;
     }
 
     function estimateRuntimeText(dev) {
@@ -474,7 +490,7 @@
             <div class="mt-4">
               <div class="flex justify-between items-center text-xs font-bold text-slate-700 mb-1.5">
                 <span>Kapasitas Baterai (4S4P)</span>
-                <span class="font-mono-num">${dev.batteryValid && dev.capacity !== null ? dev.capacity + '%' : '-- %'}</span>
+                <span class="font-mono-num">${dev.batteryValid && dev.capacity !== null ? Math.round(dev.capacity) + '%' : '-- %'}</span>
               </div>
               <div class="w-full bg-slate-100 h-1.5 rounded-full overflow-hidden">
                 <div class="bg-blue-600 h-full rounded-full transition-all duration-300" style="width: ${capValue}%"></div>
@@ -527,6 +543,7 @@
             existing.resolvedIp = '';
             existing.connected = false;
             existing.status = 'Offline';
+            existing._samples = { vAki: [], vBeban: [], current: [] };
           }
           return existing;
         }
@@ -595,29 +612,51 @@
     }
 
     function applyTelemetryToDevice(dev, data) {
-      dev.connected      = true;
-      dev.resolvedIp     = data.ip || '';
-      dev.batteryVoltage = toNumOrNull(data.batteryVoltage);
-      dev.capacity       = toNumOrNull(data.capacity);
-      dev.batteryValid   = data.batteryValid !== undefined
+      if (!dev._samples) dev._samples = { vAki: [], vBeban: [], current: [] };
+
+      dev.connected = true;
+      dev.resolvedIp = data.ip || '';
+
+      // 1. Smoothing Tegangan Aki
+      const rawBatteryV = toNumOrNull(data.batteryVoltage);
+      dev.batteryVoltage = pushSmoothSample(dev._samples.vAki, rawBatteryV);
+      dev.capacity = toNumOrNull(data.capacity);
+      dev.batteryValid = data.batteryValid !== undefined
         ? Boolean(data.batteryValid)
         : (dev.batteryVoltage !== null && dev.capacity !== null);
 
-      dev.loadVoltage    = toNumOrNull(data.loadVoltage ?? data.voltage);
-      dev.current        = toNumOrNull(data.current);
-      dev.power          = toNumOrNull(data.power);
-      dev.inaReady       = data.inaReady !== undefined
+      // 2. Smoothing Arus Beban (buang noise < 0.005 A saat tanpa beban)
+      const rawCurrent = toNumOrNull(data.current);
+      const cleanCurrent = rawCurrent !== null && Math.abs(rawCurrent) < 0.005 ? 0 : rawCurrent;
+      dev.current = pushSmoothSample(dev._samples.current, cleanCurrent);
+
+      // 3. Fallback Tegangan Beban: jika INA219 terpasang low-side (0.00 V), pakai tegangan aki
+      const rawLoadV = toNumOrNull(data.loadVoltage ?? data.voltage);
+      const effectiveLoadV = (rawLoadV !== null && rawLoadV <= 0.05 && dev.batteryVoltage !== null && dev.batteryVoltage > 1.0)
+        ? dev.batteryVoltage
+        : rawLoadV;
+      dev.loadVoltage = pushSmoothSample(dev._samples.vBeban, effectiveLoadV);
+
+      // 4. Hitung ulang Daya Beban jika power dari ESP32 terbaca 0 akibat V_bus = 0.00 V
+      const rawPower = toNumOrNull(data.power);
+      if (dev.loadVoltage !== null && dev.current !== null && (rawPower === null || rawPower <= 0.01)) {
+        dev.power = dev.loadVoltage * dev.current;
+      } else {
+        dev.power = rawPower;
+      }
+
+      dev.inaReady = data.inaReady !== undefined
         ? Boolean(data.inaReady)
         : (dev.loadVoltage !== null && dev.current !== null);
 
-      dev.temp           = toNumOrNull(data.temp);
-      dev.humidity       = toNumOrNull(data.humidity);
-      dev.dhtValid       = data.dhtValid !== undefined
+      dev.temp = toNumOrNull(data.temp);
+      dev.humidity = toNumOrNull(data.humidity);
+      dev.dhtValid = data.dhtValid !== undefined
         ? Boolean(data.dhtValid)
         : (dev.temp !== null);
 
-      dev.fanOn          = Boolean(data.fanOn);
-      dev.fanMode        = data.fanMode || data.mode || 'auto';
+      dev.fanOn = Boolean(data.fanOn);
+      dev.fanMode = data.fanMode || data.mode || 'auto';
 
       dev.status = dev.fanOn
         ? 'Pendinginan Aktif'
@@ -636,7 +675,7 @@
         p: dev.power !== null ? dev.power.toFixed(2) : '--',
         t: dev.temp !== null ? dev.temp.toFixed(1) : '--',
         rh: dev.humidity !== null ? Math.round(dev.humidity) : '--',
-        cap: dev.capacity !== null ? dev.capacity : '--'
+        cap: dev.capacity !== null ? Math.round(dev.capacity) : '--'
       });
       if (dev.logs.length > 15) dev.logs.pop();
     }
@@ -696,7 +735,7 @@
         `Endpoint: ${getDeviceBaseUrl(dev) || 'ESP32'}${dev.resolvedIp ? ` · IP Lokal: ${dev.resolvedIp}` : ''}`;
 
       document.getElementById('modal-kapasitas').textContent =
-        dev.batteryValid && dev.capacity !== null ? `${dev.capacity} %` : '-- %';
+        dev.batteryValid && dev.capacity !== null ? `${Math.round(dev.capacity)} %` : '-- %';
       document.getElementById('modal-tegangan-aki').textContent = fmtNum(dev.batteryVoltage, 2, 'V');
       document.getElementById('modal-tegangan-beban').textContent = fmtNum(dev.loadVoltage, 2, 'V');
       document.getElementById('modal-arus').textContent = fmtNum(dev.current, 3, 'A');
@@ -902,7 +941,6 @@
         let response;
 
         if (/^https:\/\//i.test(baseUrl)) {
-          // Lewat proxy Vercel /api/fan agar bebas dari CORS/OPTIONS preflight di ESP32
           response = await fetch('/api/fan', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -1006,6 +1044,7 @@
           target.resolvedIp = '';
           target.connected = false;
           target.status = 'Offline';
+          target._samples = { vAki: [], vBeban: [], current: [] };
         }
       }
 
@@ -1023,7 +1062,6 @@
     }
 
     document.addEventListener('DOMContentLoaded', () => {
-      // Hapus cache lama jika masih ada
       localStorage.removeItem('shield_devices_v2');
       renderDevices();
       startDirectPolling();
