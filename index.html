@@ -899,25 +899,37 @@
       if (!baseUrl) return;
 
       try {
-        let response = await fetch(`${baseUrl}/api/fan`, {
-          method: 'POST',
-          body: new URLSearchParams({ mode }),
-          cache: 'no-store'
-        });
+        let response;
 
-        if (response.status === 401 || response.status === 403) {
+        if (/^https:\/\//i.test(baseUrl)) {
+          // Lewat proxy Vercel /api/fan agar bebas dari CORS/OPTIONS preflight di ESP32
+          response = await fetch('/api/fan', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ baseUrl, mode }),
+            cache: 'no-store'
+          });
+        } else {
           response = await fetch(`${baseUrl}/api/fan`, {
             method: 'POST',
-            headers: { 'X-SHIELD-Control': '1' },
             body: new URLSearchParams({ mode }),
             cache: 'no-store'
           });
-        }
 
-        if (response.status === 404 || response.status === 405) {
-          response = await fetch(`${baseUrl}/api/fan?mode=${encodeURIComponent(mode)}`, {
-            cache: 'no-store'
-          });
+          if (response.status === 401 || response.status === 403) {
+            response = await fetch(`${baseUrl}/api/fan`, {
+              method: 'POST',
+              headers: { 'X-SHIELD-Control': '1' },
+              body: new URLSearchParams({ mode }),
+              cache: 'no-store'
+            });
+          }
+
+          if (response.status === 404 || response.status === 405) {
+            response = await fetch(`${baseUrl}/api/fan?mode=${encodeURIComponent(mode)}`, {
+              cache: 'no-store'
+            });
+          }
         }
 
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
@@ -934,7 +946,7 @@
         renderDevices();
         if (activeModalIndex === index) updateModalUI(index);
       } catch (error) {
-        alert(`Gagal mengirim perintah kipas ke ${dev.name}. Pastikan ESP32 mengizinkan CORS/POST pada /api/fan di ${baseUrl}`);
+        alert(`Gagal mengirim perintah kipas ke ${dev.name}. Pastikan ESP32 dan Cloudflare Tunnel aktif di ${baseUrl}`);
       }
     }
 
