@@ -588,24 +588,36 @@
       }
     }
 
+    function toNumOrNull(val) {
+      if (val === null || val === undefined || val === '') return null;
+      const num = Number(val);
+      return Number.isFinite(num) ? num : null;
+    }
+
     function applyTelemetryToDevice(dev, data) {
       dev.connected      = true;
       dev.resolvedIp     = data.ip || '';
-      dev.batteryValid   = Boolean(data.batteryValid);
-      dev.batteryVoltage = data.batteryVoltage !== null ? Number(data.batteryVoltage) : null;
-      dev.capacity       = data.capacity !== null ? Number(data.capacity) : null;
+      dev.batteryVoltage = toNumOrNull(data.batteryVoltage);
+      dev.capacity       = toNumOrNull(data.capacity);
+      dev.batteryValid   = data.batteryValid !== undefined
+        ? Boolean(data.batteryValid)
+        : (dev.batteryVoltage !== null && dev.capacity !== null);
 
-      dev.inaReady       = Boolean(data.inaReady);
-      dev.loadVoltage    = data.loadVoltage !== null ? Number(data.loadVoltage) : null;
-      dev.current        = data.current !== null ? Number(data.current) : null;
-      dev.power          = data.power !== null ? Number(data.power) : null;
+      dev.loadVoltage    = toNumOrNull(data.loadVoltage ?? data.voltage);
+      dev.current        = toNumOrNull(data.current);
+      dev.power          = toNumOrNull(data.power);
+      dev.inaReady       = data.inaReady !== undefined
+        ? Boolean(data.inaReady)
+        : (dev.loadVoltage !== null && dev.current !== null);
 
-      dev.dhtValid       = Boolean(data.dhtValid);
-      dev.temp           = data.temp !== null ? Number(data.temp) : null;
-      dev.humidity       = data.humidity !== null ? Number(data.humidity) : null;
+      dev.temp           = toNumOrNull(data.temp);
+      dev.humidity       = toNumOrNull(data.humidity);
+      dev.dhtValid       = data.dhtValid !== undefined
+        ? Boolean(data.dhtValid)
+        : (dev.temp !== null);
 
       dev.fanOn          = Boolean(data.fanOn);
-      dev.fanMode        = data.fanMode || 'auto';
+      dev.fanMode        = data.fanMode || data.mode || 'auto';
 
       dev.status = dev.fanOn
         ? 'Pendinginan Aktif'
@@ -887,14 +899,32 @@
       if (!baseUrl) return;
 
       try {
-        const response = await fetch(`${baseUrl}/api/fan?mode=${encodeURIComponent(mode)}`, {
+        let response = await fetch(`${baseUrl}/api/fan`, {
+          method: 'POST',
+          body: new URLSearchParams({ mode }),
           cache: 'no-store'
         });
+
+        if (response.status === 401 || response.status === 403) {
+          response = await fetch(`${baseUrl}/api/fan`, {
+            method: 'POST',
+            headers: { 'X-SHIELD-Control': '1' },
+            body: new URLSearchParams({ mode }),
+            cache: 'no-store'
+          });
+        }
+
+        if (response.status === 404 || response.status === 405) {
+          response = await fetch(`${baseUrl}/api/fan?mode=${encodeURIComponent(mode)}`, {
+            cache: 'no-store'
+          });
+        }
+
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const data = await response.json();
 
         dev.fanOn = Boolean(data.fanOn);
-        dev.fanMode = data.fanMode || mode;
+        dev.fanMode = data.fanMode || data.mode || mode;
         dev.status = dev.fanOn
           ? 'Pendinginan Aktif'
           : (dev.inaReady && dev.current !== null && dev.current > 0.05)
@@ -904,7 +934,7 @@
         renderDevices();
         if (activeModalIndex === index) updateModalUI(index);
       } catch (error) {
-        alert(`Gagal mengirim perintah kipas ke ${dev.name}. Pastikan ESP32 dan Cloudflare Tunnel aktif di ${baseUrl}`);
+        alert(`Gagal mengirim perintah kipas ke ${dev.name}. Pastikan ESP32 mengizinkan CORS/POST pada /api/fan di ${baseUrl}`);
       }
     }
 
