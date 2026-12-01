@@ -1,0 +1,991 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SHIELD Monitoring Hub</title>
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <!-- Chart.js CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700;800&display=swap');
+    
+    body {
+      font-family: 'Plus Jakarta Sans', sans-serif;
+      background-color: #f8fafc;
+      color: #1e293b;
+    }
+
+    .font-mono-num {
+      font-family: 'JetBrains Mono', monospace;
+    }
+
+    .shield-card {
+      background-color: #ffffff;
+      border: 1px solid #e2e8f0;
+      border-radius: 1.5rem;
+      box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.05), 0 8px 10px -6px rgba(0, 0, 0, 0.01);
+    }
+
+    .custom-scroll::-webkit-scrollbar {
+      width: 6px;
+    }
+    .custom-scroll::-webkit-scrollbar-track {
+      background: #f1f5f9;
+      border-radius: 8px;
+    }
+    .custom-scroll::-webkit-scrollbar-thumb {
+      background: #cbd5e1;
+      border-radius: 8px;
+    }
+  </style>
+</head>
+<body class="min-h-screen pb-12 antialiased">
+
+  <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-8">
+
+    <!-- Header Banner Utama -->
+    <div class="flex flex-col md:flex-row items-start md:items-center justify-between gap-4 mb-6">
+      <div>
+        <div class="flex items-center gap-3">
+          <div class="p-2.5 bg-blue-50 rounded-2xl text-blue-600">
+            <i data-lucide="zap" class="w-7 h-7 fill-current"></i>
+          </div>
+          <div>
+            <div class="flex items-center gap-2">
+              <h1 class="text-3xl font-extrabold text-slate-900 tracking-tight">SHIELD</h1>
+              <span id="global-live-badge" class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-100 text-amber-800">
+                ● Menghubungkan...
+              </span>
+            </div>
+            <p class="text-xs font-bold text-blue-600 tracking-widest uppercase">SMART HYBRID ISLANDED ENERGY LOCAL DEVICE</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- Controls Upper Bar -->
+      <div class="flex flex-wrap items-center gap-3 w-full md:w-auto">
+        <div class="relative flex-1 md:w-64">
+          <i data-lucide="search" class="w-4 h-4 absolute left-3 top-3 text-slate-400"></i>
+          <input type="text" id="search-input" onkeyup="filterDevices()" placeholder="Cari Device..." class="w-full pl-9 pr-4 py-2 bg-white border border-slate-200 rounded-xl text-sm text-slate-800 placeholder-slate-400 focus:outline-none focus:border-blue-500 shadow-sm" />
+        </div>
+        <div class="bg-white border border-slate-200 px-4 py-2 rounded-xl text-sm font-semibold text-slate-600 shadow-sm">
+          Total Device: <span id="total-device-count" class="text-blue-600 font-bold font-mono-num">1</span>
+        </div>
+        <button onclick="openAddModal()" class="bg-blue-600 hover:bg-blue-700 text-white font-bold px-4 py-2 rounded-xl text-sm flex items-center gap-2 transition shadow-md shadow-blue-500/10">
+          <i data-lucide="plus" class="w-4 h-4"></i> Tambah Device Baru
+        </button>
+      </div>
+    </div>
+
+    <p class="text-slate-500 text-sm mb-6">Koneksi ke ESP32 via jaringan lokal atau Cloudflare Tunnel HTTPS (diperbarui &amp; disinkronkan setiap 2 detik).</p>
+
+    <!-- Grid Device Cards -->
+    <div id="device-grid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+      <!-- Generated via JS -->
+    </div>
+
+  </div>
+
+  <!-- MODAL: Detail Telemetri, Grafik Terpisah & Tabel Log -->
+  <div id="detail-modal" onclick="handleDetailBackdropClick(event)" class="fixed inset-0 bg-slate-900/40 backdrop-blur-sm hidden items-center justify-center p-4 z-50">
+    <div onclick="event.stopPropagation()" class="bg-white rounded-3xl max-w-4xl w-full p-6 border border-slate-100 shadow-2xl relative text-slate-800 max-h-[90vh] overflow-y-auto custom-scroll">
+      <button onclick="closeDetailModal()" class="absolute top-5 right-5 text-slate-400 hover:text-slate-600 bg-slate-100 p-2 rounded-full transition z-10">
+        <i data-lucide="x" class="w-4 h-4"></i>
+      </button>
+
+      <!-- Header Modal -->
+      <div class="flex items-center justify-between pr-8 mb-4">
+        <div class="flex items-center gap-3">
+          <div class="p-3 bg-blue-50 rounded-2xl text-blue-600">
+            <i data-lucide="activity" class="w-6 h-6"></i>
+          </div>
+          <div>
+            <div class="flex items-center gap-2">
+              <h2 id="modal-device-name" class="text-xl font-bold text-slate-900">Nama Device</h2>
+              <span id="modal-status-badge" class="px-2.5 py-0.5 rounded-full text-xs font-bold flex items-center gap-1.5">
+                <span id="modal-status-dot" class="w-2 h-2 rounded-full"></span>
+                <span id="modal-status-text">Offline</span>
+              </span>
+            </div>
+            <p id="modal-device-loc" class="text-xs text-slate-400 font-semibold uppercase tracking-wider mt-0.5">Lokasi Device</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- Kontrol Kipas Pendingin (GPIO 26) -->
+      <div class="bg-slate-50 rounded-2xl border border-slate-100 p-3.5 mb-6">
+        <div class="flex items-center justify-between gap-3 mb-3">
+          <div class="min-w-0 flex-1">
+            <h3 class="text-sm font-bold text-slate-800 flex items-center gap-2">
+              <i data-lucide="fan" class="w-4 h-4 text-blue-600 shrink-0"></i>
+              <span>Kontrol Kipas Pendingin <span class="text-[11px] font-mono font-normal text-slate-500">(Relay GPIO 26)</span></span>
+            </h3>
+            <p id="modal-device-host-label" class="text-[11px] text-slate-400 mt-0.5 break-all">Endpoint: http://shield-01.local</p>
+          </div>
+          <div class="flex items-center gap-1.5 shrink-0">
+            <span id="modal-fan-state-pill" class="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-slate-200 text-slate-600 mr-1">
+              Kipas: OFF
+            </span>
+            <button id="modal-edit-device" onclick="openEditModal(activeModalIndex)" title="Edit device" aria-label="Edit device" class="p-2 rounded-lg text-slate-400 hover:text-blue-600 hover:bg-blue-50 transition">
+              <i data-lucide="pencil" class="w-4 h-4"></i>
+            </button>
+            <button id="modal-delete-device" onclick="deleteDevice(activeModalIndex)" title="Hapus device" aria-label="Hapus device" class="p-2 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 transition">
+              <i data-lucide="trash-2" class="w-4 h-4"></i>
+            </button>
+          </div>
+        </div>
+        <div class="grid grid-cols-3 gap-2">
+          <button id="modal-fan-auto" onclick="setFanMode(activeModalIndex, 'auto')" class="flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl border text-xs font-bold transition">
+            <i data-lucide="thermometer" class="w-3.5 h-3.5"></i> Auto (≥ 35°C)
+          </button>
+          <button id="modal-fan-on" onclick="setFanMode(activeModalIndex, 'on')" class="flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl border text-xs font-bold transition">
+            <i data-lucide="power" class="w-3.5 h-3.5"></i> Manual ON
+          </button>
+          <button id="modal-fan-off" onclick="setFanMode(activeModalIndex, 'off')" class="flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl border text-xs font-bold transition">
+            <i data-lucide="power-off" class="w-3.5 h-3.5"></i> Manual OFF
+          </button>
+        </div>
+      </div>
+
+      <!-- Ringkasan Nilai Terkini (7 Parameter Lengkap: Kapasitas, V. Aki, V. Beban, Arus, Daya, Suhu, Kelembapan) -->
+      <div class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3 bg-slate-50 p-3.5 rounded-2xl border border-slate-100 text-sm mb-6">
+        <div>
+          <span class="text-[11px] text-slate-400 font-medium block">Kapasitas Aki</span>
+          <span id="modal-kapasitas" class="font-bold font-mono-num text-blue-600 text-xs sm:text-sm">-- %</span>
+        </div>
+        <div>
+          <span class="text-[11px] text-slate-400 font-medium block">Tegangan Aki</span>
+          <span id="modal-tegangan-aki" class="font-bold font-mono-num text-slate-900 text-xs sm:text-sm">-- V</span>
+        </div>
+        <div>
+          <span class="text-[11px] text-slate-400 font-medium block">Tegangan Beban</span>
+          <span id="modal-tegangan-beban" class="font-bold font-mono-num text-sky-700 text-xs sm:text-sm">-- V</span>
+        </div>
+        <div>
+          <span class="text-[11px] text-slate-400 font-medium block">Arus Beban</span>
+          <span id="modal-arus" class="font-bold font-mono-num text-slate-900 text-xs sm:text-sm">-- A</span>
+        </div>
+        <div>
+          <span class="text-[11px] text-slate-400 font-medium block">Daya Beban</span>
+          <span id="modal-daya" class="font-bold font-mono-num text-indigo-600 text-xs sm:text-sm">-- W</span>
+        </div>
+        <div>
+          <span class="text-[11px] text-slate-400 font-medium block">Suhu Tempat</span>
+          <span id="modal-suhu" class="font-bold font-mono-num text-slate-900 text-xs sm:text-sm">-- °C</span>
+        </div>
+        <div>
+          <span class="text-[11px] text-slate-400 font-medium block">Kelembapan</span>
+          <span id="modal-kelembapan" class="font-bold font-mono-num text-teal-600 text-xs sm:text-sm">-- %</span>
+        </div>
+      </div>
+
+      <!-- GRAFIK TELEMETRI TERPISAH (2 GRAFIK) -->
+      <div class="mb-6 space-y-4">
+        <div class="flex items-center justify-between">
+          <h3 class="text-sm font-bold text-slate-800 flex items-center gap-2">
+            <i data-lucide="line-chart" class="w-4 h-4 text-blue-600"></i>
+            Grafik Real-Time
+          </h3>
+          <span class="text-[10px] text-slate-400 font-mono">8 Data Terakhir (Interval 2s)</span>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <!-- Grafik Tegangan Aki vs Beban -->
+          <div class="bg-slate-50 p-3.5 rounded-2xl border border-slate-100">
+            <h4 class="text-xs font-bold text-sky-700 mb-2 flex items-center justify-between">
+              <span class="flex items-center gap-1.5">
+                <span class="w-2 h-2 rounded-full bg-blue-600"></span> Grafik Tegangan (V)
+              </span>
+              <span class="text-[10px] font-normal text-slate-500">Biru: Aki · Cyan: Beban</span>
+            </h4>
+            <div class="h-44">
+              <canvas id="voltageChart"></canvas>
+            </div>
+          </div>
+
+          <!-- Grafik Arus Beban -->
+          <div class="bg-slate-50 p-3.5 rounded-2xl border border-slate-100">
+            <h4 class="text-xs font-bold text-emerald-700 mb-2 flex items-center gap-1.5">
+              <span class="w-2 h-2 rounded-full bg-emerald-500"></span> Grafik Arus Beban (A)
+            </h4>
+            <div class="h-44">
+              <canvas id="currentChart"></canvas>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- TABEL LOG TERAKHIR -->
+      <div class="mb-6">
+        <h3 class="text-sm font-bold text-slate-800 mb-2 flex items-center gap-2">
+          <i data-lucide="table" class="w-4 h-4 text-slate-600"></i>
+          Log Telemetri
+        </h3>
+        
+        <div class="overflow-x-auto rounded-2xl border border-slate-200/80 bg-white shadow-sm">
+          <table class="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr class="bg-slate-100/80 text-slate-600 font-semibold border-b border-slate-200">
+                <th class="py-2.5 px-3">Waktu</th>
+                <th class="py-2.5 px-3">V. Aki</th>
+                <th class="py-2.5 px-3">V. Beban</th>
+                <th class="py-2.5 px-3">Arus</th>
+                <th class="py-2.5 px-3">Daya</th>
+                <th class="py-2.5 px-3">Suhu / RH</th>
+                <th class="py-2.5 px-3 text-right">Kapasitas</th>
+              </tr>
+            </thead>
+            <tbody id="modal-log-tbody" class="divide-y divide-slate-100 font-mono-num text-slate-700">
+              <!-- Log baris dikirim tiap 2 detik via JS -->
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <button onclick="closeDetailModal()" class="w-full py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-xl text-sm transition">
+        Tutup
+      </button>
+    </div>
+  </div>
+
+  <!-- MODAL: Tambah / Edit Device -->
+  <div id="add-modal" class="fixed inset-0 bg-slate-900/40 backdrop-blur-sm hidden items-center justify-center p-4 z-50">
+    <div class="bg-white rounded-3xl max-w-md w-full p-6 border border-slate-100 shadow-2xl relative text-slate-800">
+      <button onclick="closeAddModal()" class="absolute top-5 right-5 text-slate-400 hover:text-slate-600 bg-slate-100 p-2 rounded-full transition">
+        <i data-lucide="x" class="w-4 h-4"></i>
+      </button>
+
+      <h2 id="add-modal-title" class="text-xl font-bold mb-4 text-slate-900">Tambah Device SHIELD Baru</h2>
+
+      <form onsubmit="handleAddDevice(event)" class="space-y-4">
+        <div>
+          <label class="block text-xs font-semibold text-slate-500 mb-1">Nama Device</label>
+          <input type="text" id="input-name" required placeholder="SHIELD Unit 01" class="w-full px-4 py-2 rounded-xl bg-slate-50 border border-slate-200 text-slate-800 text-sm focus:outline-none focus:border-blue-500" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-500 mb-1">Lokasi Device</label>
+          <input type="text" id="input-location" required placeholder="LAB ENERGI / POSKO UTAMA" class="w-full px-4 py-2 rounded-xl bg-slate-50 border border-slate-200 text-slate-800 text-sm focus:outline-none focus:border-blue-500 uppercase" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-500 mb-1">IP Address / Hostname / URL Cloudflare Tunnel</label>
+          <input type="text" id="input-host" required placeholder="https://...trycloudflare.com atau 192.168.43.45" autocomplete="off" class="w-full px-4 py-2 rounded-xl bg-slate-50 border border-slate-200 text-slate-800 text-sm focus:outline-none focus:border-blue-500 font-mono" />
+          <p class="text-[11px] text-slate-400 mt-1">Masukkan URL <code class="text-slate-600">https://...trycloudflare.com</code> untuk akses luar jaringan, atau IP lokal di LCD halaman ke-4.</p>
+        </div>
+        <div class="flex justify-end gap-3 pt-3">
+          <button type="button" onclick="closeAddModal()" class="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-600 font-semibold rounded-xl text-sm transition">Batal</button>
+          <button id="add-modal-submit" type="submit" class="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-xl text-sm transition">Simpan</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script>
+    const DEVICES_API_URL = '/api/devices';
+
+    function createEmptyDeviceState(config, index = 0) {
+      return {
+        id: config.id || config.node || `node-0${index + 1}`,
+        node: config.node || `node-0${index + 1}`,
+        name: config.name || `SHIELD Unit 0${index + 1}`,
+        location: (config.location || 'POSKO UTAMA').toUpperCase(),
+        deviceHost: config.deviceHost || '',
+        resolvedIp: '',
+        connected: false,
+        status: 'Offline',
+        fanOn: false,
+        fanMode: 'auto',
+        batteryVoltage: null,
+        batteryValid: false,
+        capacity: null,
+        loadVoltage: null,
+        current: null,
+        power: null,
+        inaReady: false,
+        temp: null,
+        humidity: null,
+        dhtValid: false,
+        runtime: 'Menunggu koneksi ESP32',
+        logs: []
+      };
+    }
+
+    // State Data Device Default (fallback jika API belum siap)
+    let devices = [
+      createEmptyDeviceState({
+        id: 'node-01',
+        node: 'node-01',
+        name: 'SHIELD Unit 01',
+        location: 'POSKO UTAMA',
+        deviceHost: 'shield-01.local'
+      }, 0)
+    ];
+
+    let activeModalIndex = null;
+    let editingDeviceIndex = null;
+    let voltageChartInstance = null;
+    let currentChartInstance = null;
+    let isSavingDevices = false;
+
+    const shieldUnitSVG = `
+      <img src="SHIELD-NOBG.png" alt="Unit SHIELD" class="w-32 h-32 object-contain drop-shadow-sm" onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';">
+      <div class="hidden w-28 h-28 rounded-2xl bg-blue-50 border border-blue-100 items-center justify-center text-blue-600">
+        <i data-lucide="battery-charging" class="w-12 h-12"></i>
+      </div>
+    `;
+
+    function getDeviceBaseUrl(dev) {
+      const rawHost = (dev.deviceHost || '').trim().replace(/\/+$/, '');
+      if (!rawHost) return null;
+      if (/^https?:\/\//i.test(rawHost)) return rawHost;
+      if (/\.trycloudflare\.com$/i.test(rawHost)) return `https://${rawHost}`;
+      return `http://${rawHost}`;
+    }
+
+    function fmtNum(val, decimals, suffix = '') {
+      if (val === null || val === undefined || Number.isNaN(Number(val))) return `--${suffix ? ' ' + suffix : ''}`;
+      return `${Number(val).toFixed(decimals)}${suffix ? ' ' + suffix : ''}`;
+    }
+
+    function estimateRuntimeText(dev) {
+      if (!dev.connected) return 'Terputus dari ESP32';
+      if (!dev.batteryValid || dev.capacity === null) return 'Sensor aki tidak terbaca';
+
+      const batteryAh = 4.8; // Li-ion 4S4P 4800mAh
+      if (dev.inaReady && dev.current !== null && dev.current > 0.05) {
+        const remainingAh = batteryAh * (dev.capacity / 100);
+        const hours = remainingAh / dev.current;
+        if (hours >= 1) return `${hours.toFixed(1)} jam`;
+        return `${Math.round(hours * 60)} menit`;
+      }
+      return dev.capacity > 0 ? 'Standby (Tanpa Beban)' : 'Baterai Kosong';
+    }
+
+    function updateGlobalLiveBadge() {
+      const badge = document.getElementById('global-live-badge');
+      const onlineCount = devices.filter(d => d.connected).length;
+
+      if (onlineCount > 0) {
+        badge.className = 'inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800 animate-pulse';
+        badge.textContent = `● Live 2s (${onlineCount}/${devices.length} Online)`;
+      } else {
+        badge.className = 'inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-rose-100 text-rose-700';
+        badge.textContent = '● Offline (Cek WiFi / Tunnel ESP32)';
+      }
+    }
+
+    function getStatusBadgeClasses(status) {
+      if (status === 'Pendinginan Aktif') {
+        return {
+          badge: 'bg-amber-100/80 text-amber-800 border border-amber-200/60',
+          dot: 'bg-amber-500 animate-pulse'
+        };
+      }
+      if (status === 'Beban Aktif') {
+        return {
+          badge: 'bg-emerald-100/80 text-emerald-800 border border-emerald-200/60',
+          dot: 'bg-emerald-500 animate-pulse'
+        };
+      }
+      if (status === 'Standby') {
+        return {
+          badge: 'bg-blue-100/80 text-blue-700 border border-blue-200/60',
+          dot: 'bg-blue-500'
+        };
+      }
+      return {
+        badge: 'bg-rose-50 text-rose-600 border border-rose-200',
+        dot: 'bg-rose-400'
+      };
+    }
+
+    function renderDevices(filteredDevices = null) {
+      const grid = document.getElementById('device-grid');
+      const totalCount = document.getElementById('total-device-count');
+      const list = filteredDevices || devices;
+
+      updateGlobalLiveBadge();
+      grid.innerHTML = '';
+      totalCount.textContent = devices.length;
+
+      list.forEach((dev) => {
+        const index = devices.indexOf(dev);
+        const styles = getStatusBadgeClasses(dev.status);
+        const capValue = dev.batteryValid && dev.capacity !== null ? Math.max(0, Math.min(100, dev.capacity)) : 0;
+        const ipLabel = dev.resolvedIp && dev.resolvedIp !== dev.deviceHost
+          ? `${dev.deviceHost} (${dev.resolvedIp})`
+          : dev.deviceHost;
+
+        const card = document.createElement('div');
+        card.className = 'shield-card p-6 flex flex-col justify-between space-y-4 cursor-pointer hover:border-blue-200 transition';
+
+        card.innerHTML = `
+          <div>
+            <div class="flex items-start justify-between gap-2 mb-2">
+              <div class="min-w-0 flex-1">
+                <p class="text-[11px] font-bold text-slate-400 uppercase tracking-wider">${dev.location}</p>
+                <h3 class="text-xl font-bold text-slate-900 leading-tight truncate">${dev.name}</h3>
+                <p class="text-xs text-slate-400 mt-0.5 font-mono truncate" title="${ipLabel}">${ipLabel}</p>
+              </div>
+              <div class="flex flex-col items-end gap-1.5 shrink-0">
+                <div class="px-3 py-1 rounded-full text-xs font-semibold flex items-center gap-2 ${styles.badge}">
+                  <span class="w-2 h-2 rounded-full ${styles.dot}"></span>
+                  <span>${dev.status}</span>
+                </div>
+                <span class="text-[10px] font-bold px-2 py-0.5 rounded-md ${dev.fanOn ? 'bg-amber-50 text-amber-700 border border-amber-200' : 'bg-slate-100 text-slate-500'}">
+                  Kipas: ${dev.fanOn ? 'ON' : 'OFF'} (${(dev.fanMode || 'auto').toUpperCase()})
+                </span>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-12 gap-3 items-center my-4">
+              <div class="col-span-5 flex justify-center items-center">
+                ${shieldUnitSVG}
+              </div>
+
+              <div class="col-span-7 bg-slate-50/80 rounded-2xl p-3 border border-slate-100">
+                <div class="flex justify-between items-baseline mb-2">
+                  <div>
+                    <span class="text-[11px] text-slate-400 font-medium block">Tegangan Aki</span>
+                    <span class="text-lg font-extrabold text-slate-900 font-mono-num">${fmtNum(dev.batteryVoltage, 2, 'V')}</span>
+                  </div>
+                  <div class="text-right">
+                    <span class="text-[10px] text-slate-400 font-medium block">Daya Beban</span>
+                    <span class="text-xs font-bold text-indigo-600 font-mono-num">${fmtNum(dev.power, 2, 'W')}</span>
+                  </div>
+                </div>
+                
+                <div class="pt-2 border-t border-slate-200/60 grid grid-cols-2 gap-2">
+                  <div>
+                    <span class="text-[10px] text-slate-400 font-medium block">Beban (V / A)</span>
+                    <span class="text-xs font-bold text-slate-800 font-mono-num">${fmtNum(dev.loadVoltage, 1)}V / ${fmtNum(dev.current, 2)}A</span>
+                  </div>
+                  <div>
+                    <span class="text-[10px] text-slate-400 font-medium block">Suhu / RH</span>
+                    <span class="text-xs font-bold text-slate-800 font-mono-num">${fmtNum(dev.temp, 1)}°C / ${dev.humidity !== null ? Math.round(dev.humidity) : '--'}%</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="mt-4">
+              <div class="flex justify-between items-center text-xs font-bold text-slate-700 mb-1.5">
+                <span>Kapasitas Baterai (4S4P)</span>
+                <span class="font-mono-num">${dev.batteryValid && dev.capacity !== null ? dev.capacity + '%' : '-- %'}</span>
+              </div>
+              <div class="w-full bg-slate-100 h-1.5 rounded-full overflow-hidden">
+                <div class="bg-blue-600 h-full rounded-full transition-all duration-300" style="width: ${capValue}%"></div>
+              </div>
+            </div>
+
+            <div class="flex justify-between items-center text-xs text-slate-400 font-medium mt-4 pt-1">
+              <span class="flex items-center gap-1.5">
+                <i data-lucide="clock" class="w-3.5 h-3.5 text-slate-400"></i>
+                Est. Sisa: ${dev.runtime}
+              </span>
+              <button onclick="openDetailModal(${index})" class="text-blue-600 hover:text-blue-700 font-semibold flex items-center gap-0.5 transition">
+                Detail &gt;
+              </button>
+            </div>
+          </div>
+        `;
+
+        card.addEventListener('click', (event) => {
+          if (event.target.closest('button, a, input, select, textarea')) return;
+          openDetailModal(index);
+        });
+        grid.appendChild(card);
+      });
+
+      lucide.createIcons();
+    }
+
+    function mergeServerDevices(serverConfigs) {
+      if (!Array.isArray(serverConfigs)) return;
+
+      const activeDeviceId = activeModalIndex !== null && devices[activeModalIndex]
+        ? devices[activeModalIndex].id
+        : null;
+
+      const existingById = new Map(devices.map(d => [d.id || d.node, d]));
+
+      devices = serverConfigs.map((cfg, idx) => {
+        const key = cfg.id || cfg.node || `node-0${idx + 1}`;
+        const existing = existingById.get(key);
+
+        if (existing) {
+          const hostChanged = existing.deviceHost !== cfg.deviceHost;
+          existing.id = key;
+          existing.node = cfg.node || existing.node;
+          existing.name = cfg.name;
+          existing.location = (cfg.location || '').toUpperCase();
+          existing.deviceHost = cfg.deviceHost;
+          if (hostChanged) {
+            existing.resolvedIp = '';
+            existing.connected = false;
+            existing.status = 'Offline';
+          }
+          return existing;
+        }
+
+        return createEmptyDeviceState(cfg, idx);
+      });
+
+      if (activeDeviceId !== null) {
+        const newIdx = devices.findIndex(d => d.id === activeDeviceId);
+        if (newIdx === -1) {
+          closeDetailModal();
+        } else {
+          activeModalIndex = newIdx;
+        }
+      }
+    }
+
+    async function loadDevicesFromServer() {
+      if (isSavingDevices) return;
+      try {
+        const response = await fetch(DEVICES_API_URL, { cache: 'no-store' });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const data = await response.json();
+        if (Array.isArray(data.devices)) {
+          mergeServerDevices(data.devices);
+        }
+      } catch (error) {
+        console.warn('Gagal menyinkronkan daftar device dari server:', error.message);
+      }
+    }
+
+    async function saveDevicesToServer() {
+      isSavingDevices = true;
+      try {
+        const payload = devices.map(({ id, node, name, location, deviceHost }) => ({
+          id,
+          node,
+          name,
+          location,
+          deviceHost
+        }));
+
+        const response = await fetch(DEVICES_API_URL, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ devices: payload })
+        });
+
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const data = await response.json();
+        if (Array.isArray(data.devices)) {
+          mergeServerDevices(data.devices);
+        }
+      } catch (error) {
+        console.error('Gagal menyimpan daftar device ke server:', error);
+        alert('Gagal menyimpan perubahan ke server. Pastikan environment variable Upstash Redis di Vercel sudah diisi.');
+      } finally {
+        isSavingDevices = false;
+      }
+    }
+
+    function applyTelemetryToDevice(dev, data) {
+      dev.connected      = true;
+      dev.resolvedIp     = data.ip || '';
+      dev.batteryValid   = Boolean(data.batteryValid);
+      dev.batteryVoltage = data.batteryVoltage !== null ? Number(data.batteryVoltage) : null;
+      dev.capacity       = data.capacity !== null ? Number(data.capacity) : null;
+
+      dev.inaReady       = Boolean(data.inaReady);
+      dev.loadVoltage    = data.loadVoltage !== null ? Number(data.loadVoltage) : null;
+      dev.current        = data.current !== null ? Number(data.current) : null;
+      dev.power          = data.power !== null ? Number(data.power) : null;
+
+      dev.dhtValid       = Boolean(data.dhtValid);
+      dev.temp           = data.temp !== null ? Number(data.temp) : null;
+      dev.humidity       = data.humidity !== null ? Number(data.humidity) : null;
+
+      dev.fanOn          = Boolean(data.fanOn);
+      dev.fanMode        = data.fanMode || 'auto';
+
+      dev.status = dev.fanOn
+        ? 'Pendinginan Aktif'
+        : (dev.inaReady && dev.current !== null && dev.current > 0.05)
+          ? 'Beban Aktif'
+          : 'Standby';
+
+      dev.runtime = estimateRuntimeText(dev);
+
+      const timeStr = new Date().toTimeString().split(' ')[0].replaceAll(':', '.');
+      dev.logs.unshift({
+        time: timeStr,
+        vAki: dev.batteryVoltage !== null ? dev.batteryVoltage.toFixed(2) : '--',
+        vBeban: dev.loadVoltage !== null ? dev.loadVoltage.toFixed(2) : '--',
+        i: dev.current !== null ? dev.current.toFixed(3) : '--',
+        p: dev.power !== null ? dev.power.toFixed(2) : '--',
+        t: dev.temp !== null ? dev.temp.toFixed(1) : '--',
+        rh: dev.humidity !== null ? Math.round(dev.humidity) : '--',
+        cap: dev.capacity !== null ? dev.capacity : '--'
+      });
+      if (dev.logs.length > 15) dev.logs.pop();
+    }
+
+    async function fetchDirectDeviceData(dev) {
+      const baseUrl = getDeviceBaseUrl(dev);
+      if (!baseUrl || dev._isFetching) return;
+
+      dev._isFetching = true;
+      const isHttpsTunnel = /^https:\/\//i.test(baseUrl);
+      const timeoutMs = isHttpsTunnel ? 3500 : 1800;
+
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+
+      try {
+        const response = await fetch(`${baseUrl}/api/status`, {
+          signal: controller.signal,
+          cache: 'no-store'
+        });
+        clearTimeout(timeoutId);
+
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const data = await response.json();
+
+        applyTelemetryToDevice(dev, data);
+      } catch (error) {
+        clearTimeout(timeoutId);
+        dev.connected = false;
+        dev.status = 'Offline';
+        dev.runtime = 'Terputus dari ESP32';
+        console.warn(`Gagal mengambil data dari ${dev.name} (${baseUrl}):`, error.message);
+      } finally {
+        dev._isFetching = false;
+      }
+    }
+
+    function startDirectPolling() {
+      const pollDevices = async () => {
+        await loadDevicesFromServer();
+        await Promise.all(devices.map(dev => fetchDirectDeviceData(dev)));
+        filterDevices();
+        if (activeModalIndex !== null) updateModalUI(activeModalIndex);
+      };
+
+      pollDevices();
+      setInterval(pollDevices, 2000);
+    }
+
+    function updateModalUI(index) {
+      const dev = devices[index];
+      if (!dev) return;
+
+      document.getElementById('modal-device-name').textContent = dev.name;
+      document.getElementById('modal-device-loc').textContent = dev.location;
+      document.getElementById('modal-device-host-label').textContent =
+        `Endpoint: ${getDeviceBaseUrl(dev) || 'ESP32'}${dev.resolvedIp ? ` · IP Lokal: ${dev.resolvedIp}` : ''}`;
+
+      document.getElementById('modal-kapasitas').textContent =
+        dev.batteryValid && dev.capacity !== null ? `${dev.capacity} %` : '-- %';
+      document.getElementById('modal-tegangan-aki').textContent = fmtNum(dev.batteryVoltage, 2, 'V');
+      document.getElementById('modal-tegangan-beban').textContent = fmtNum(dev.loadVoltage, 2, 'V');
+      document.getElementById('modal-arus').textContent = fmtNum(dev.current, 3, 'A');
+      document.getElementById('modal-daya').textContent = fmtNum(dev.power, 2, 'W');
+      document.getElementById('modal-suhu').textContent = fmtNum(dev.temp, 1, '°C');
+      document.getElementById('modal-kelembapan').textContent =
+        dev.humidity !== null ? `${Math.round(dev.humidity)} %` : '-- %';
+
+      updateFanControls(index);
+
+      const badge = document.getElementById('modal-status-badge');
+      const dot = document.getElementById('modal-status-dot');
+      const text = document.getElementById('modal-status-text');
+      const styles = getStatusBadgeClasses(dev.status);
+
+      text.textContent = dev.status;
+      badge.className = `px-2.5 py-0.5 rounded-full text-xs font-bold flex items-center gap-1.5 ${styles.badge}`;
+      dot.className = `w-2 h-2 rounded-full ${styles.dot}`;
+
+      const tbody = document.getElementById('modal-log-tbody');
+      if (dev.logs.length === 0) {
+        tbody.innerHTML = `
+          <tr>
+            <td colspan="7" class="py-4 px-4 text-center text-slate-400 font-sans">Belum ada data log masuk dari ESP32</td>
+          </tr>
+        `;
+      } else {
+        tbody.innerHTML = dev.logs.map(log => `
+          <tr class="hover:bg-slate-50/80 transition-colors">
+            <td class="py-2.5 px-3 font-semibold text-slate-600">${log.time}</td>
+            <td class="py-2.5 px-3 font-bold text-blue-700">${log.vAki} V</td>
+            <td class="py-2.5 px-3 font-bold text-sky-600">${log.vBeban} V</td>
+            <td class="py-2.5 px-3 font-bold text-emerald-600">${log.i} A</td>
+            <td class="py-2.5 px-3 font-bold text-indigo-600">${log.p} W</td>
+            <td class="py-2.5 px-3 text-slate-600">${log.t}°C / ${log.rh}%</td>
+            <td class="py-2.5 px-3 text-right">
+              <span class="inline-block px-2 py-0.5 rounded-full text-[11px] font-bold bg-blue-50 text-blue-700 border border-blue-200/60">
+                ${log.cap}%
+              </span>
+            </td>
+          </tr>
+        `).join('');
+      }
+
+      renderSeparateCharts(dev);
+    }
+
+    function renderSeparateCharts(dev) {
+      const recentLogs = [...dev.logs].slice(0, 8).reverse();
+      const labels = recentLogs.map(l => l.time);
+      const vAkiData = recentLogs.map(l => l.vAki === '--' ? null : Number(l.vAki));
+      const vBebanData = recentLogs.map(l => l.vBeban === '--' ? null : Number(l.vBeban));
+      const iData = recentLogs.map(l => l.i === '--' ? null : Number(l.i));
+
+      const ctxV = document.getElementById('voltageChart').getContext('2d');
+      if (voltageChartInstance) voltageChartInstance.destroy();
+
+      voltageChartInstance = new Chart(ctxV, {
+        type: 'line',
+        data: {
+          labels,
+          datasets: [
+            {
+              label: 'Tegangan Aki (V)',
+              data: vAkiData,
+              borderColor: '#2563eb',
+              backgroundColor: 'rgba(37, 99, 235, 0.08)',
+              borderWidth: 2,
+              tension: 0.3,
+              fill: true
+            },
+            {
+              label: 'Tegangan Beban (V)',
+              data: vBebanData,
+              borderColor: '#06b6d4',
+              backgroundColor: 'rgba(6, 182, 212, 0.05)',
+              borderWidth: 2,
+              borderDash: [4, 3],
+              tension: 0.3,
+              fill: false
+            }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          animation: false,
+          plugins: { legend: { display: false } },
+          scales: {
+            y: { grid: { color: '#f1f5f9' }, ticks: { font: { size: 10 } } },
+            x: { grid: { display: false }, ticks: { font: { size: 10 } } }
+          }
+        }
+      });
+
+      const ctxI = document.getElementById('currentChart').getContext('2d');
+      if (currentChartInstance) currentChartInstance.destroy();
+
+      currentChartInstance = new Chart(ctxI, {
+        type: 'line',
+        data: {
+          labels,
+          datasets: [{
+            label: 'Arus Beban (A)',
+            data: iData,
+            borderColor: '#10b981',
+            backgroundColor: 'rgba(16, 185, 129, 0.1)',
+            borderWidth: 2,
+            tension: 0.3,
+            fill: true
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          animation: false,
+          plugins: { legend: { display: false } },
+          scales: {
+            y: { grid: { color: '#f1f5f9' }, ticks: { font: { size: 10 } } },
+            x: { grid: { display: false }, ticks: { font: { size: 10 } } }
+          }
+        }
+      });
+    }
+
+    function openDetailModal(index) {
+      activeModalIndex = index;
+      updateModalUI(index);
+      document.getElementById('detail-modal').classList.remove('hidden');
+      document.getElementById('detail-modal').classList.add('flex');
+      lucide.createIcons();
+    }
+
+    function closeDetailModal() {
+      activeModalIndex = null;
+      document.getElementById('detail-modal').classList.add('hidden');
+      document.getElementById('detail-modal').classList.remove('flex');
+    }
+
+    function handleDetailBackdropClick(event) {
+      if (event.target === event.currentTarget) closeDetailModal();
+    }
+
+    function openAddModal() {
+      editingDeviceIndex = null;
+      document.getElementById('add-modal-title').textContent = 'Tambah Device SHIELD Baru';
+      document.getElementById('add-modal-submit').textContent = 'Simpan';
+      document.getElementById('input-name').value = '';
+      document.getElementById('input-location').value = '';
+      document.getElementById('input-host').value = '';
+      document.getElementById('add-modal').classList.remove('hidden');
+      document.getElementById('add-modal').classList.add('flex');
+    }
+
+    function openEditModal(index) {
+      const dev = devices[index];
+      editingDeviceIndex = index;
+      document.getElementById('add-modal-title').textContent = 'Edit Device SHIELD';
+      document.getElementById('add-modal-submit').textContent = 'Simpan Perubahan';
+      document.getElementById('input-name').value = dev.name;
+      document.getElementById('input-location').value = dev.location;
+      document.getElementById('input-host').value = dev.deviceHost || '';
+      document.getElementById('add-modal').classList.remove('hidden');
+      document.getElementById('add-modal').classList.add('flex');
+    }
+
+    function closeAddModal() {
+      editingDeviceIndex = null;
+      document.getElementById('add-modal').classList.add('hidden');
+      document.getElementById('add-modal').classList.remove('flex');
+    }
+
+    function updateFanControls(index) {
+      if (index === null || !devices[index]) return;
+      const dev = devices[index];
+      const mode = dev.fanMode || 'auto';
+
+      const pill = document.getElementById('modal-fan-state-pill');
+      pill.textContent = `Kipas: ${dev.fanOn ? 'ON' : 'OFF'}`;
+      pill.className = dev.fanOn
+        ? 'px-2.5 py-1 rounded-lg text-[11px] font-bold bg-amber-100 text-amber-800 mr-1'
+        : 'px-2.5 py-1 rounded-lg text-[11px] font-bold bg-slate-200 text-slate-600 mr-1';
+
+      const setBtnStyle = (id, active, activeStyle) => {
+        const el = document.getElementById(id);
+        el.className = `flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl border text-xs font-bold transition ${
+          active ? activeStyle : 'bg-white border-slate-200 text-slate-500 hover:border-slate-300'
+        }`;
+      };
+
+      setBtnStyle('modal-fan-auto', mode === 'auto', 'bg-blue-100 border-blue-300 text-blue-700');
+      setBtnStyle('modal-fan-on', mode === 'on', 'bg-amber-100 border-amber-300 text-amber-800');
+      setBtnStyle('modal-fan-off', mode === 'off', 'bg-slate-800 border-slate-800 text-white');
+    }
+
+    async function setFanMode(index, mode) {
+      if (index === null || !devices[index]) return;
+      const dev = devices[index];
+      const baseUrl = getDeviceBaseUrl(dev);
+      if (!baseUrl) return;
+
+      try {
+        const response = await fetch(`${baseUrl}/api/fan?mode=${encodeURIComponent(mode)}`, {
+          cache: 'no-store'
+        });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const data = await response.json();
+
+        dev.fanOn = Boolean(data.fanOn);
+        dev.fanMode = data.fanMode || mode;
+        dev.status = dev.fanOn
+          ? 'Pendinginan Aktif'
+          : (dev.inaReady && dev.current !== null && dev.current > 0.05)
+            ? 'Beban Aktif'
+            : 'Standby';
+
+        renderDevices();
+        if (activeModalIndex === index) updateModalUI(index);
+      } catch (error) {
+        alert(`Gagal mengirim perintah kipas ke ${dev.name}. Pastikan ESP32 dan Cloudflare Tunnel aktif di ${baseUrl}`);
+      }
+    }
+
+    async function deleteDevice(index) {
+      const dev = devices[index];
+      if (!confirm(`Hapus ${dev.name} dari dashboard?`)) return;
+
+      devices.splice(index, 1);
+      if (activeModalIndex === index) closeDetailModal();
+      if (activeModalIndex !== null && activeModalIndex > index) activeModalIndex -= 1;
+      renderDevices();
+      await saveDevicesToServer();
+      renderDevices();
+    }
+
+    function filterDevices() {
+      const query = document.getElementById('search-input').value.trim().toLowerCase();
+      if (!query) {
+        renderDevices();
+        return;
+      }
+      const filtered = devices.filter(d => 
+        d.name.toLowerCase().includes(query) || 
+        d.location.toLowerCase().includes(query) || 
+        d.status.toLowerCase().includes(query) ||
+        (d.deviceHost || '').toLowerCase().includes(query) ||
+        (d.resolvedIp || '').toLowerCase().includes(query)
+      );
+      renderDevices(filtered);
+    }
+
+    async function handleAddDevice(e) {
+      e.preventDefault();
+      const name = document.getElementById('input-name').value.trim();
+      const location = document.getElementById('input-location').value.trim().toUpperCase();
+      const deviceHost = document.getElementById('input-host').value.trim();
+
+      if (editingDeviceIndex === null) {
+        const newId = typeof crypto !== 'undefined' && crypto.randomUUID
+          ? `node-${crypto.randomUUID().slice(0, 8)}`
+          : `node-${Date.now()}`;
+
+        devices.push(createEmptyDeviceState({
+          id: newId,
+          node: `node-0${devices.length + 1}`,
+          name,
+          location,
+          deviceHost
+        }, devices.length));
+      } else {
+        const target = devices[editingDeviceIndex];
+        const hostChanged = target.deviceHost !== deviceHost;
+        target.name = name;
+        target.location = location;
+        target.deviceHost = deviceHost;
+        if (hostChanged) {
+          target.resolvedIp = '';
+          target.connected = false;
+          target.status = 'Offline';
+        }
+      }
+
+      const targetDevice = editingDeviceIndex === null
+        ? devices[devices.length - 1]
+        : devices[editingDeviceIndex];
+
+      renderDevices();
+      closeAddModal();
+
+      await saveDevicesToServer();
+      await fetchDirectDeviceData(targetDevice);
+      renderDevices();
+      if (activeModalIndex !== null) updateModalUI(activeModalIndex);
+    }
+
+    document.addEventListener('DOMContentLoaded', () => {
+      // Hapus cache lama jika masih ada
+      localStorage.removeItem('shield_devices_v2');
+      renderDevices();
+      startDirectPolling();
+    });
+  </script>
+</body>
+</html>
